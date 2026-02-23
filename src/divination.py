@@ -229,6 +229,7 @@ class LiuYaoUtils:
             }
         
         complete_divination = {
+            "性别": "",
             "问题": "",
             "时间": {
                 "公历": now,
@@ -377,9 +378,10 @@ class LiuYaoAgent:
         LiuYaoUtils.load_data()
         self.client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
     
-    def analyze(self, question: str):
+    def analyze(self, sex: str, question: str):
         divination = LiuYaoUtils.assemble_divination()
         LiuYaoUtils.display_divination(divination)
+        divination["性别"] = sex
         divination["问题"] = question
         message = json.dumps(divination, ensure_ascii=False, indent=2)
         
@@ -424,14 +426,18 @@ class LiuYaoAgent:
                 print(delta.content, end="", flush=True)
                 
         print("\n")
+    
+    def start(self):
+        sex = input("请输入您的性别（男/女）：")
+        question = input("请输入您想要占卜的问题：")
+        self.analyze(sex, question)
 
         
 def main():
     with open("/home/franxx/agent-pj/api-key", "r") as f:
         api_key = f.read().strip()
     agent = LiuYaoAgent(api_key)
-    question = input("请输入您想要占卜的问题：")
-    agent.analyze(question)
+    agent.start()
 
 if __name__ == "__main__":
     main()
