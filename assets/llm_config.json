@@ -1,0 +1,12 @@
+[
+    {
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key": "sk-b338e4754fc4437da9aa0e167fb5092e",
+        "model": "qwen3.5-plus"
+    },
+    {
+        "base_url": "https://api.deepseek.com",
+        "api_key": "sk-672ec4ac6a9c4eaca5c3c0562b183ad0",
+        "model": "deepseek-reasoner"
+    }
+]

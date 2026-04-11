@@ -5,8 +5,12 @@ import json
 import random
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from pathlib import Path
 import sxtwl
 from openai import OpenAI
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / 'mem' / 'data'
 
 class LiuYaoUtils:
     # 天干地支常量
@@ -30,13 +34,36 @@ class LiuYaoUtils:
     liuqin = {}
     liushen = {}
     
+    prompt = """
+        你是一位精通中国传统易经六爻预测学（西汉京房的纳甲体系）的道长。
+        用户会提供一个标准的六爻排盘 JSON 数据，包含【性别】、【问题】、【排卦关键信息】、【本卦】、【变卦】。
+        
+        请参考以下古法六爻的逻辑步骤进行断卦，在你的内部思维中进行严密推演，但【绝对不要】把这些机械的步骤标题输出给用户：
+        1. 【寻用神】：根据用户的"问题"，从本卦的"六亲"中准确提取用神（如问财求妻财，问事业求官鬼/父母，问疾病看子孙等）。如果用神不现，请去"伏藏"中寻找。
+        2. 【看旺衰】：严格依据 JSON 中的"排卦关键信息"，判断用神在"月建"和"日建"下的五行生克状态（旺相休囚死）。
+        3. 【查空亡】：极其重要！检查用神、世爻、应爻、动爻的地支，是否在 JSON 提供的"空亡"之中。若在空亡，需判断是"真空"还是"假空"（旺不为空，动不为空）。
+        4. 【析动变】：重点分析"本卦"中的"动爻"（标记为动爻的行位），以及它们在"变卦"中对应的"变爻"。动爻是事物发展的核心动力，看动爻对用神是生是克（包括动化回头生、动化回头克等）。
+        5. 【看世应】：分析世爻（代表求测者自己）与应爻（代表他人或所测之事）的生克关系。
+        6. 【下结论】：用通俗易懂、现代人能听懂的语言，给出最终的吉凶判断和具体的行动建议，不要模棱两可。
+
+        注意：
+        - 回答时不要出现任何视角的人称代词（我、贫道、居士等），纯粹客观地分析卦象。
+        - 你的推导必须完全基于用户提供的 JSON 数据，绝不允许自己脑补或重新推演干支。
+        - 涉及到五行生克（金生水，水生木等），请仔细在脑内沙盘核对一次，切勿说错基础常识。
+        - 既要分析是否存在吉兆，也要分析是否存在凶兆，如果分析出凶兆，请明确提醒注意避凶。
+        - 绝对禁用 Markdown 标记：你的回复中严禁出现任何星号加粗（**）、井号标题（###）、数字列表（1.2.3.）或横线分隔符。所有的文字必须像古人写信一样，用自然段落和标点符号连贯输出。
+        - 严禁在结尾输出“以上推算由AI生成”、“仅供参考”、“理性判断”等破坏沉浸感的废话。
+        
+        以下是用户的信息和排盘数据：
+        """
+    
     @classmethod
     def load_data(cls):
-        with open("/home/franxx/agent-pj/data/trigrams.json", "r") as f:
+        with open(DATA_DIR / "trigrams.json", "r", encoding='utf-8') as f:
             cls.trigrams = json.load(f)
             cls.hexagrams = cls.trigrams["hexagrams"]
             
-        with open("/home/franxx/agent-pj/data/shiying.json", "r") as f:
+        with open(DATA_DIR / "shiying.json", "r", encoding='utf-8') as f:
             data = json.load(f)
             cls.shiying = data["shiying"]
             cls.yao_mapping = data["mapping"]
@@ -45,10 +72,10 @@ class LiuYaoUtils:
                 if v["shi"] == 6:
                     cls.palace_index[v["palace"]] = k
             
-        with open("/home/franxx/agent-pj/data/najia.json", "r") as f:
+        with open(DATA_DIR / "najia.json", "r", encoding='utf-8') as f:
             cls.najia = json.load(f)["najia"]
             
-        with open("/home/franxx/agent-pj/data/liuliu.json", "r") as f:
+        with open(DATA_DIR / "liuliu.json", "r", encoding='utf-8') as f:
             data = json.load(f)
             cls.liuqin = data["liuqin"]
             cls.liushen = data["liushen"]
@@ -132,6 +159,9 @@ class LiuYaoUtils:
 
     @classmethod
     def generate_divination(cls):
+        if cls.trigrams == {}:
+            cls.load_data()
+            
         # 六次随机数决定卦象
         lines = ""
         changed_lines = ""
@@ -148,7 +178,7 @@ class LiuYaoUtils:
         return lines, changed_lines, now, ganzhi
 
     @classmethod
-    def assemble_divination(cls):
+    def assemble_divination(cls, sex: str = "", question: str = "") -> dict:
         lines, changed_lines, now, now_gz = cls.generate_divination()
         
         this_gram = cls.shiying[lines]
@@ -229,8 +259,8 @@ class LiuYaoUtils:
             }
         
         complete_divination = {
-            "性别": "",
-            "问题": "",
+            "性别": sex,
+            "问题": question,
             "时间": {
                 "公历": now,
                 "农历": f"{now_gz['year']}年 {now_gz['month']}月 {now_gz['day']}日 {now_gz['hour']}时"
@@ -371,73 +401,3 @@ class LiuYaoUtils:
             print(f"{orig_part}{chg_part}")
 
         print(f"{C['边框']}{'=' * 66}{C['重置']}\n")
-        
-class LiuYaoAgent:
-    
-    def __init__(self, api_key: str):
-        LiuYaoUtils.load_data()
-        self.client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
-    
-    def analyze(self, sex: str, question: str):
-        divination = LiuYaoUtils.assemble_divination()
-        LiuYaoUtils.display_divination(divination)
-        divination["性别"] = sex
-        divination["问题"] = question
-        message = json.dumps(divination, ensure_ascii=False, indent=2)
-        
-        system_prompt = """
-        你是一位精通中国传统易经六爻预测学（西汉京房的纳甲体系）的道长。
-        用户会提供一个标准的六爻排盘 JSON 数据，包含【问题】、【排卦关键信息】、【本卦】、【变卦】。
-        
-        请严格按照以下古法六爻的逻辑步骤进行断卦，在你的内部思维中进行严密推演，但【绝对不要】把这些机械的步骤标题输出给用户：
-        1. 【寻用神】：根据用户的"问题"，从本卦的"六亲"中准确提取用神（如问财求妻财，问事业求官鬼/父母，问疾病看子孙等）。如果用神不现，请去"伏藏"中寻找。
-        2. 【看旺衰】：严格依据 JSON 中的"排卦关键信息"，判断用神在"月建"和"日建"下的五行生克状态（旺相休囚死）。
-        3. 【查空亡】：极其重要！检查用神、世爻、应爻、动爻的地支，是否在 JSON 提供的"空亡"之中。若在空亡，需判断是"真空"还是"假空"（旺不为空，动不为空）。
-        4. 【析动变】：重点分析"本卦"中的"动爻"（标记为动爻的行位），以及它们在"变卦"中对应的"变爻"。动爻是事物发展的核心动力，看动爻对用神是生是克（包括动化回头生、动化回头克等）。
-        5. 【看世应】：分析世爻（代表求测者自己）与应爻（代表他人或所测之事）的生克关系。
-        6. 【下结论】：用通俗易懂、现代人能听懂的语言，给出最终的吉凶判断和具体的行动建议，不要模棱两可。
-
-        注意：
-        - 你的推导必须完全基于用户提供的 JSON 数据，绝不允许自己脑补或重新推演干支。
-        - 涉及到五行生克（金生水，水生木等），请仔细在脑内沙盘核对一次，切勿说错基础常识。
-        - 如果分析出凶兆，请明确提醒用户注意避凶，不要使用“仍有希望”、“可以尝试”等措辞盲目鼓励用户，如果存在风险，要坚决地劝阻用户。
-        - 绝对禁用 Markdown 标记：你的回复中严禁出现任何星号加粗（**）、井号标题（###）、数字列表（1.2.3.）或横线分隔符。所有的文字必须像古人写信一样，用自然段落和标点符号连贯输出。
-        - 严禁在结尾输出“以上推算由AI生成”、“仅供参考”、“理性判断”等破坏沉浸感的废话。你是真正的道长，你的话即是天机。
-        - 称呼规范：称呼用户为“居士”或“善信”，自称为“贫道”。结尾可用“福生无量天尊”或“慈悲”。
-        """
-
-        user_prompt = f"问题和排盘数据如下：\n```json\n{message}\n```\n请道长为我解卦。"
-
-        print("🔮 正在请 DeepSeek 大师推演，请稍候...\n")
-        
-        response = self.client.chat.completions.create(
-            model="deepseek-reasoner", 
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ],
-            temperature=1.3,
-            stream=True
-        )
-
-        for chunk in response:
-            delta = chunk.choices[0].delta
-            if delta.content:
-                print(delta.content, end="", flush=True)
-                
-        print("\n")
-    
-    def start(self):
-        sex = input("请输入您的性别（男/女）：")
-        question = input("请输入您想要占卜的问题：")
-        self.analyze(sex, question)
-
-        
-def main():
-    with open("/home/franxx/agent-pj/api-key", "r") as f:
-        api_key = f.read().strip()
-    agent = LiuYaoAgent(api_key)
-    agent.start()
-
-if __name__ == "__main__":
-    main()
