@@ -1,92 +1,133 @@
 
 import openai
-import json
-from typing import Generator, Literal, overload
+from typing import Any, Generator, Literal, overload
 
-class llm():
+ModelName = Literal[
+    "deepseek-chat",
+    "deepseek-reasoner",
+    "qwen3.5-plus",
+    "qwen3.5-flash",
+]
+
+class LLM:
     '''LLM backend for agents. Load config from json file or dict.'''
-    def __init__(self, config):
-        if isinstance(config, str):
-            json_path = config
-            with open(json_path, 'r', encoding='utf-8') as f:
-                config = json.load(f)
-        
+    def __init__(self, config: dict, model: ModelName):
         self.base_url = config.get('base_url', '')
         self.api_key = config.get('api_key', '')
-        self.model = config.get('model', '')
+        self.model = model
         self.client = openai.OpenAI(
             api_key=self.api_key,
             base_url=self.base_url,
         )
-        self.last_usage = {
-            'prompt_tokens': 0,
-            'completion_tokens': 0,
-            'total_tokens': 0,
+        self.last_usage = None
+        self.last_token_cnt = 0
+
+    def tool_call_to_dict(self, tool_call: Any) -> dict[str, Any]:
+        '''Convert an SDK tool call object to a plain dictionary.'''
+        if isinstance(tool_call, dict):
+            function_data = tool_call.get('function') or {}
+            return {
+                'id': tool_call.get('id'),
+                'type': tool_call.get('type', 'function'),
+                'index': tool_call.get('index'),
+                'function': {
+                    'name': function_data.get('name'),
+                    'arguments': function_data.get('arguments', ''),
+                },
+            }
+
+        function = getattr(tool_call, 'function', None)
+        return {
+            'id': getattr(tool_call, 'id', None),
+            'type': getattr(tool_call, 'type', 'function'),
+            'index': getattr(tool_call, 'index', None),
+            'function': {
+                'name': getattr(function, 'name', None),
+                'arguments': getattr(function, 'arguments', '') if function else '',
+            },
         }
-        self.last_usage_tokens = 0
 
-    def ask_once(self, msgs: list) -> str:
-        '''Non-stream call. Return the full response text once.'''
-        resp = self.client.chat.completions.create(
-            model=self.model,
-            messages=msgs,
-            stream=False,
-        )
-        usage = getattr(resp, 'usage', None)
-        if usage:
-            self.last_usage = {
-                'prompt_tokens': usage.prompt_tokens,
-                'completion_tokens': usage.completion_tokens,
-                'total_tokens': usage.total_tokens,
-            }
-            self.last_usage_tokens = usage.total_tokens or 0
-        else:
-            self.last_usage = {
-                'prompt_tokens': 0,
-                'completion_tokens': 0,
-                'total_tokens': 0,
-            }
-            self.last_usage_tokens = 0
-        return resp.choices[0].message.content or ''
+    def normalize_tool_calls(self, tool_calls: list[Any] | None) -> list[dict[str, Any]]:
+        '''Convert tool call objects into plain dictionaries.'''
+        return [self.tool_call_to_dict(tool_call) for tool_call in (tool_calls or [])]
 
-    def ask_stream(self, msgs: list) -> Generator[str, None, str]:
-        '''Stream call. Yield token chunks and return full response text.'''
+    def ask_once(self, msgs: list[dict], tools: list[dict] | None = None) -> dict[str, Any]:
+        '''Non-stream call. Return assistant role/content/tool_calls.'''
+        req: dict[str, Any] = {
+            'model': self.model,
+            'messages': msgs,
+            'stream': False,
+        }
+        if tools:
+            req['tools'] = tools
+        resp = self.client.chat.completions.create(**req)
+        self.last_usage = getattr(resp, 'usage', None)
+        self.last_token_cnt = self.last_usage.total_tokens if self.last_usage else 0
+        msg = resp.choices[0].message
+        result: dict[str, Any] = {
+            "role": msg.role,
+            "content": msg.content,
+        }
+        tool_calls = self.normalize_tool_calls(msg.tool_calls)
+        if tool_calls:
+            result['tool_calls'] = tool_calls
+        return result
+        
+    def ask_stream(self, msgs: list[dict], tools: list[dict] | None = None) -> Generator[str, None, dict[str, Any]]:
+        '''Stream call. Yield token chunks and return assistant role/content/tool_calls.'''
         content_parts = []
-        self.last_usage = {
-            'prompt_tokens': 0,
-            'completion_tokens': 0,
-            'total_tokens': 0,
+        tool_calls: dict[int, Any] = {}
+        self.last_usage = None
+        self.last_token_cnt = 0
+        req: dict[str, Any] = {
+            'model': self.model,
+            'messages': msgs,
+            'stream': True,
+            'stream_options': {'include_usage': True},
         }
-        self.last_usage_tokens = 0
-        gen = self.client.chat.completions.create(
-            model=self.model,
-            messages=msgs,
-            stream=True,
-            stream_options={"include_usage": True},
-        )
+        if tools:
+            req['tools'] = tools
+        gen = self.client.chat.completions.create(**req)
         for chunk in gen:
             if chunk.choices:
-                cur = chunk.choices[0].delta.content or ''
-                if cur:
-                    content_parts.append(cur)
-                    yield cur
+                delta = chunk.choices[0].delta
+                cur_content = delta.content or ''
+                cur_tool_calls = delta.tool_calls or []
+                if cur_content:
+                    content_parts.append(cur_content)
+                    yield cur_content
+                for tool_call_chunk in cur_tool_calls:
+                    call_index = tool_call_chunk.index
+                    if tool_call_chunk.function is not None:
+                        tool_call_chunk.function.arguments = tool_call_chunk.function.arguments or ""
+                    if call_index not in tool_calls:
+                        tool_calls[call_index] = tool_call_chunk
+                    else:
+                        chunk_function = tool_call_chunk.function
+                        exist_function = tool_calls[call_index].function
+                        if chunk_function and exist_function:
+                            exist_function.arguments += chunk_function.arguments or ""
             elif chunk.usage:
-                self.last_usage = {
-                    'prompt_tokens': chunk.usage.prompt_tokens,
-                    'completion_tokens': chunk.usage.completion_tokens,
-                    'total_tokens': chunk.usage.total_tokens,
-                }
-                self.last_usage_tokens = chunk.usage.total_tokens or 0
-        return ''.join(content_parts)
+                self.last_usage = chunk.usage
+                self.last_token_cnt = chunk.usage.total_tokens
+        ordered_calls = [tool_calls[i] for i in sorted(tool_calls)]
+        result: dict[str, Any] = {
+            'role': 'assistant',
+            'content': ''.join(content_parts),
+        }
+        normalized_tool_calls = self.normalize_tool_calls(ordered_calls)
+        if normalized_tool_calls:
+            result['tool_calls'] = normalized_tool_calls
+        return result
 
     @overload
-    def ask(self, msgs: list, stream: Literal[False]) -> str:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[False]) -> dict[str, Any]:
         ...
 
     @overload
-    def ask(self, msgs: list, stream: Literal[True] = True) -> Generator[str, None, str]:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[True] = True) -> Generator[str, None, dict[str, Any]]:
         ...
 
-    def ask(self, msgs: list, stream=True) -> str | Generator[str, None, str]:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: bool = True) -> dict[str, Any] | Generator[str, None, dict[str, Any]]:
         '''Compatibility wrapper: stream=False -> ask_once, stream=True -> ask_stream.'''
-        return self.ask_stream(msgs) if stream else self.ask_once(msgs)
+        return self.ask_stream(msgs, tools) if stream else self.ask_once(msgs, tools)

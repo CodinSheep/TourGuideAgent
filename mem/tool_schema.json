@@ -1,23 +1,23 @@
 [
   {"type": "function", "function": {
     "name": "read_sop",
-    "description": "分步骤读取SOP内容。",
+    "description": "读取SOP，如果不提供步骤编号，则读取概览，如果提供步骤编号，则读取对应步骤的详细信息",
     "parameters": {"type": "object", "properties": {
       "sop_id": {"type": "integer", "description": "SOP编号"},
       "step": {"type": "integer", "description": "步骤编号，从1开始。"}
-    }, "required": ["sop_id", "step"]}
+    }, "required": ["sop_id"]}
   }},
   {"type": "function", "function": {
     "name": "search_map",
-    "description": "查询从起点到目的地的的路径",
+    "description": "[导航专家] 该工具会自主查询地图、完成路径计算，直接引用结果即可",
     "parameters": {"type": "object", "properties": {
       "start": {"type": "string", "description": "起点"},
       "end": {"type": "string", "description": "目的地"}
     }, "required": ["start", "end"]}
   }},
   {"type": "function", "function": {
-    "name": "get_divination",
-    "description": "六爻占卜，会直接返回卦象",
+    "name": "play_divination",
+    "description": "[占卜专家] 进行一次六爻占卜，该工具会自主完成起卦、解卦等步骤，直接引用结果即可",
     "parameters": {"type": "object", "properties": {
       "sex": {"type": "string", "description": "用户的性别，输入男或女"},
       "question": {"type": "string", "description": "用户想占卜的问题"}

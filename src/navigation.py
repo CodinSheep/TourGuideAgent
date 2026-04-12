@@ -1,16 +1,15 @@
-from neomodel import get_config
+from neomodel.config import get_config
 from .spacedb import Location
 
 # 设置Neo4j配置（从spacedb.py复制）
 config = get_config()
 config.database_url = 'bolt://neo4j:clearlove.7@localhost:7687'
-from neomodel import db
+from neomodel.sync_.database import db
 
-class NavigationUtils():
+class NavigationUtils:
     
     prompt = '''
-        你是一个导航助手，请根据以下地点和路径信息，给出从起点到目的地的导航指引，要求简洁、清晰，除了必要的指引信息，不要添加任何多余的内容。
-        以下是地点和路径信息：
+        你是一个导航助手，用户会以JSON数组的形式提供路径和地点信息，你需要给出从起点到目的地的导航指引，要求简洁、清晰，除了必要的指引信息，不要添加任何多余的内容。
     '''
     
     @classmethod
