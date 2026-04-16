@@ -1,11 +1,19 @@
 
+import json
+from pathlib import Path
+
 from pprint import pprint as pp
-from neomodel import get_config
+from neomodel.config import get_config
 config = get_config()
 config.database_url = 'bolt://neo4j:clearlove.7@localhost:7687'
-from neomodel import db
-from neomodel import (StructuredNode, StructuredRel, StringProperty, IntegerProperty,
-                      RelationshipTo, RelationshipFrom, Relationship)
+from neomodel.sync_.database import db
+from neomodel.sync_.node import StructuredNode
+from neomodel.sync_.relationship import StructuredRel
+from neomodel.properties import StringProperty, IntegerProperty
+from neomodel.sync_.relationship_manager import RelationshipTo, RelationshipFrom, Relationship
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / 'mem' / 'data'
 
 class DirectedPath(StructuredRel):
     """
@@ -40,10 +48,46 @@ class Location(StructuredNode):
     above = RelationshipTo('Location', 'ABOVE')
     below = RelationshipFrom('Location', 'ABOVE')
 
+    # --- 4. 语义关系 (Semantic) ---
+    # 地点供奉神祇（例如：财神殿 -> 财神）
+    worships = RelationshipTo('Deity', 'WORSHIPS')
+
+class Deity(StructuredNode):
+    """
+    神祇节点
+    """
+    name = StringProperty(unique_index=True, required=True)
+    tag = StringProperty(default="")
+    description = StringProperty(default="")
+
+    worshiped_by = RelationshipFrom('Location', 'WORSHIPS')
+
 def create_location(name, floor=1, desc=""):
-    # 使用 get_or_create 防止重复运行报错
-    node = Location.get_or_create({"name": name, "floor": floor, "description": desc})[0]
-    return node
+    # 先查询再创建，避免重复并兼容当前类型检查
+    node = Location.nodes.get_or_none(name=name)
+    if node is not None:
+        return node
+    return Location(name=name, floor=floor, description=desc).save()
+
+def create_deity(name, tag="", description=""):
+    node = Deity.nodes.get_or_none(name=name)
+    if node is not None:
+        # 同名神祇已存在时，补齐缺失字段，避免全量清库才能更新文案。
+        changed = False
+        if tag and not node.tag:
+            node.tag = tag
+            changed = True
+        if description and not node.description:
+            node.description = description
+            changed = True
+        if changed:
+            node.save()
+        return node
+    return Deity(name=name, tag=tag, description=description).save()
+
+def connect_worship(location, deity):
+    if not location.worships.is_connected(deity):
+        location.worships.connect(deity)
 
 def connect_two_way(loc1, loc2, direct_1to2="", direct_2to1="", act_1to2="walk", act_2to1="walk"):
     """
@@ -51,8 +95,18 @@ def connect_two_way(loc1, loc2, direct_1to2="", direct_2to1="", act_1to2="walk",
     """
     loc1.connected_to.connect(loc2, {"direction": direct_1to2, "action": act_1to2})
     loc2.connected_to.connect(loc1, {"direction": direct_2to1, "action": act_2to1})
+
+def load_deity():
+    data_path = DATA_DIR / "deity.json"
+    with data_path.open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+def format_tags(tags):
+    if not tags:
+        return ""
+    return "、".join(tags)
     
-def build_space_graph():
+def build_graph():
     # 1. 清理旧数据
     db.cypher_query("MATCH (n) DETACH DELETE n")
     print("Database cleared.")
@@ -121,7 +175,7 @@ def build_space_graph():
     
     left_stairs = create_location("东侧楼梯")
     wc = create_location("卫生间")
-    left_halls_1f  = ["文昌殿", "城隍殿", "天妃殿", "祖师殿", "鲁班殿", "慈航殿", "地司殿(东)", "十王殿(东)"]
+    left_halls_1f  = ["文昌殿", "城隍殿", "月老殿", "天妃殿", "祖师殿", "鲁班殿", "慈航殿", "地司殿(东)", "十王殿(东)"]
     left_halls_1f = build_wing(left_halls_1f, level=1)
     connect_two_way(left_stairs, left_halls_1f[-1], "north", "south")
     connect_two_way(wc, left_halls_1f[0], "south", "north")
@@ -165,5 +219,26 @@ def build_space_graph():
     for loc in left_halls_2f:
         left_wing_2f.contains.connect(loc)
     left_wing_1f.above.connect(left_wing_2f)
+
+    # ==========================================
+    # 3. 殿堂与神祇关系（供奉）
+    # ==========================================
+    for deity_entry in load_deity():
+        hall = Location.nodes.get_or_none(name=deity_entry.get("location", ""))
+        if hall is None:
+            continue
+        deity = create_deity(
+            name=deity_entry["name"],
+            tag=format_tags(deity_entry.get("tag", [])),
+            description=deity_entry.get("description", "")
+        )
+        connect_worship(hall, deity)
     
     print("Topology modeling complete.")
+    
+def main():
+    build_graph()
+    print("Graph database initialized with temple topology and deities.")
+    
+if __name__ == "__main__":
+    main()

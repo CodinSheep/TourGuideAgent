@@ -1,5 +1,5 @@
 # 占卜Agent
-# 实现六爻起卦 + LLM解卦
+# 实现六爻起卦
 
 import json
 import random
@@ -7,7 +7,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
 import sxtwl
-from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / 'mem' / 'data'

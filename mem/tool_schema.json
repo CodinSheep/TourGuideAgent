@@ -1,10 +1,9 @@
 [
   {"type": "function", "function": {
     "name": "read_sop",
-    "description": "读取SOP，如果不提供步骤编号，则读取概览，如果提供步骤编号，则读取对应步骤的详细信息",
+    "description": "读取SOP",
     "parameters": {"type": "object", "properties": {
-      "sop_id": {"type": "integer", "description": "SOP编号"},
-      "step": {"type": "integer", "description": "步骤编号，从1开始。"}
+      "sop_id": {"type": "integer", "description": "SOP编号"}
     }, "required": ["sop_id"]}
   }},
   {"type": "function", "function": {
@@ -16,11 +15,37 @@
     }, "required": ["start", "end"]}
   }},
   {"type": "function", "function": {
+    "name": "get_map",
+    "description": "该工具会获取地图上所有地点的名称，当用户提供模糊或错误地点时可以比对"
+  }},
+  {"type": "function", "function": {
+    "name": "get_location_detail",
+    "description": "该工具会获取某地点的详细信息，直接引用结果即可",
+    "parameters": {"type": "object", "properties": {
+      "location_name": {"type": "string", "description": "地点名称"}
+    }, "required": ["location_name"]}
+  }},
+  {"type": "function", "function": {
     "name": "play_divination",
     "description": "[占卜专家] 进行一次六爻占卜，该工具会自主完成起卦、解卦等步骤，直接引用结果即可",
     "parameters": {"type": "object", "properties": {
       "sex": {"type": "string", "description": "用户的性别，输入男或女"},
       "question": {"type": "string", "description": "用户想占卜的问题"}
     }, "required": ["sex", "question"]}
+  }},
+  {"type": "function", "function": {
+    "name": "get_proper_deity",
+    "description": "[神祇推荐] 根据用户的意图/需求，推荐合适的神祇，返回详细介绍信息",
+    "parameters": {"type": "object", "properties": {
+      "user_query": {"type": "string", "description": "用户的意图或需求描述"},
+      "top_k": {"type": "integer", "description": "最多返回的神祇数量，默认3"}
+    }, "required": ["user_query"]}
+  }},
+  {"type": "function", "function": {
+    "name": "get_deity_detail",
+    "description": "获取特定神祇的详细信息",
+    "parameters": {"type": "object", "properties": {
+      "deity_name": {"type": "string", "description": "神祇名称"}
+    }, "required": ["deity_name"]}
   }}
 ]

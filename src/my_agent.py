@@ -99,49 +99,35 @@ class ToolHandler():
             })
         return res
 
-    def read_sop(self, sop_id: int, step: Optional[int] = None) -> str:
+    def read_sop(self, sop_id: int) -> str:
         '''Read SOP from ./mem/sop/{sop_id}.md and return raw markdown section text.'''
         sop_path = MEM_DIR / 'sop' / f'{sop_id}.md'
         if not sop_path.exists():
             return f'SOP文件不存在: {sop_path}'
-
         with open(sop_path, 'r', encoding='utf-8') as f:
             content = f.read()
-
-        h1_match = re.search(r'^#\s+.+$', content, flags=re.MULTILINE)
-        h1_title = h1_match.group(0).strip() if h1_match else ''
-
-        step_matches = list(re.finditer(r'^##\s+(\d+)\.\s*(.*)$', content, flags=re.MULTILINE))
-        if not step_matches:
-            return '该SOP未定义步骤。'
-
-        if step is None:
-            parts = []
-            if h1_title:
-                parts.append(h1_title)
-            parts.extend(m.group(0) for m in step_matches)
-            return '\n\n'.join(parts)
-
-        target_index = -1
-        for i, m in enumerate(step_matches):
-            if int(m.group(1)) == step:
-                target_index = i
-                break
-
-        if target_index == -1:
-            return f'步骤 {step} 不存在，该SOP共有 {len(step_matches)} 步。'
-
-        cur = step_matches[target_index]
-        start = cur.start()
-        end = step_matches[target_index + 1].start() if target_index + 1 < len(step_matches) else len(content)
-        return content[start:end].strip()
+        return content
 
     def search_map(self, start: str, end: str) -> str:
         '''A dummy tool to search the map.'''
-        path = NavigationUtils.query_location_info(location_name=end, start_point=start)
+        path = NavigationUtils.search_path(start, end)
         res = self.llm.ask([
-            {'role': 'system', 'content': NavigationUtils.prompt},
+            {'role': 'system', 'content': NavigationUtils.space_prompt},
             {'role': 'user', 'content': json.dumps(path, ensure_ascii=False)}
+        ], stream=False)
+        return res['content']
+
+    def get_map(self) -> str:
+        '''A dummy tool to get all locations.'''
+        loc_list = NavigationUtils.get_location_list()
+        return json.dumps(loc_list, ensure_ascii=False)
+    
+    def get_location_detail(self, location_name: str) -> str:
+        '''A dummy tool to get detailed location info.'''
+        info = NavigationUtils.get_location_info(location_name)
+        res = self.llm.ask([
+            {'role': 'system', 'content': NavigationUtils.space_prompt},
+            {'role': 'user', 'content': json.dumps(info, ensure_ascii=False)}
         ], stream=False)
         return res['content']
 
@@ -154,6 +140,27 @@ class ToolHandler():
             {'role': 'user', 'content': json.dumps(divination, ensure_ascii=False)}
         ], stream=False)
         return res['content']
+
+    def get_proper_deity(self, user_query: str, top_k: int = 3) -> str:
+        '''A dummy tool to get proper deity based on user query. TOP_K specifies how many candidates to return.'''
+        deity_list = NavigationUtils.get_deity_list()
+        if deity_list[0].get('query_error'):
+            return json.dumps(deity_list, ensure_ascii=False)
+        res = self.llm.ask([
+            {'role': 'system', 'content': NavigationUtils.deity_prompt},
+            {'role': 'user', 'content': json.dumps({ "user_query": user_query, "deity_list": deity_list }, ensure_ascii=False)}
+        ], stream=False)
+        candidates = json.loads(res['content'])[:top_k]
+        res = NavigationUtils.get_deity_info(candidates)
+        return json.dumps(res, ensure_ascii=False)
+
+    def get_deity_detail(self, deity_name: str) -> str:
+        '''A dummy tool to get detailed deity info.'''
+        info = NavigationUtils.get_deity_info([deity_name])
+        if info and isinstance(info, list):
+            info = info[0]
+        else: info = {"error": "神祇信息未找到"}
+        return json.dumps(info, ensure_ascii=False)
 
     def undefined_tool(self, **kwargs) -> str:
         '''Fallback for undefined tools.'''
