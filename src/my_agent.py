@@ -67,7 +67,7 @@ class WorkMemory():
             lines.append('')
         return '\n'.join(lines).rstrip()
     
-    def auto_dream(self, head_keep: int = 1, tail_keep: int = 2) -> bool:
+    def auto_dream(self, head_keep: int = 1, tail_keep: int = 1) -> bool:
         '''Use the LLM to compact the conversation.'''
         if len(self.raw_msg) <= head_keep + tail_keep:
             return False

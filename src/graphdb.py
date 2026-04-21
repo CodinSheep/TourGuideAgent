@@ -168,14 +168,14 @@ def build_graph():
     
     right_stairs = create_location("西侧楼梯")
     beilang = create_location("碑廊")
-    right_halls_1f = ["吕祖殿", "真武殿", "关帝殿", "救苦殿", "龙王殿", "车神殿", "财神殿", "地司殿(西)", "十王殿(西)"]
+    right_halls_1f = ["吕祖殿", "真武殿", "关帝殿", "救苦殿", "龙王殿", "车神殿", "财神殿", "地司殿（西）", "十王殿（西）"]
     right_halls_1f = build_wing(right_halls_1f, level=1)
     connect_two_way(right_stairs, right_halls_1f[-1], "north", "south")
     connect_two_way(beilang, right_halls_1f[0], "south", "north")
     
     left_stairs = create_location("东侧楼梯")
     wc = create_location("卫生间")
-    left_halls_1f  = ["文昌殿", "城隍殿", "月老殿", "天妃殿", "祖师殿", "鲁班殿", "慈航殿", "地司殿(东)", "十王殿(东)"]
+    left_halls_1f  = ["文昌殿", "城隍殿", "月老殿", "天妃殿", "祖师殿", "鲁班殿", "慈航殿", "地司殿（东）", "十王殿（东）"]
     left_halls_1f = build_wing(left_halls_1f, level=1)
     connect_two_way(left_stairs, left_halls_1f[-1], "north", "south")
     connect_two_way(wc, left_halls_1f[0], "south", "north")
