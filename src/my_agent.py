@@ -3,6 +3,7 @@ from .logger import logger
 from typing import Generator, Optional, Literal
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from .divination import LiuYaoUtils
 from .navigation import NavigationUtils
@@ -22,18 +23,30 @@ class WorkMemory():
     def __init__(self, llm: LLM):
         self.raw_msg : list[dict] = []
         self.llm = llm
+        self.prompt = '''
+            你是一个对话压缩器，输入是截取自多轮长程对话的消息序列；
+            你要提取用户的需求、助手的响应、工具调用情况，以及当前对话的状态等信息；
+            输入可能包含历史对话摘要，此时你需要将新的摘要与历史摘要进行整合，更新对话状态和关键信息；
+            请将输入的对话压缩成符合如下结构的摘要（JSON格式）。
+            格式示例：
+            {
+                "profile": "这里是用户的个人画像",
+                "key_events": ["用户提出过需求A，助手调用工具1/2/3/...完成", "用户提出过需求B，助手调用工具...完成"],
+                "task_in_progress": ["当前正在进行的任务A", "当前正在进行的任务B"]
+            }
+            只要返回JSON格式的摘要内容，不要任何多余的文本解释
+        '''
         
     def add(self, msg: dict):
         self.raw_msg.append(msg)
         
-    def readable_format(self, num: int = 0) -> str:
+    def readable_format(self, msg_list: list[dict], num: int = 0) -> str:
         '''Format work memory into a human-readable multi-line string. num specifies how many recent messages to include. if num=0, include all.'''
         lines = []
         if num > 0:
-            msg_list = self.raw_msg[-num:]
-            start = len(self.raw_msg) - num
+            start = len(msg_list) - num
+            msg_list = msg_list[-num:]
         else:
-            msg_list = self.raw_msg
             start = 0
         for idx, msg in enumerate(msg_list, start):
             role = msg.get('role', 'unknown')
@@ -54,13 +67,137 @@ class WorkMemory():
             lines.append('')
         return '\n'.join(lines).rstrip()
     
-    def auto_dream(self):
-        ''' User llm to '''
-           
-class ToolHandler():
+    def auto_dream(self, head_keep: int = 1, tail_keep: int = 2) -> bool:
+        '''Use the LLM to compact the conversation.'''
+        if len(self.raw_msg) <= head_keep + tail_keep:
+            return False
+
+        head_msgs = self.raw_msg[:head_keep]
+        tail_msgs = self.raw_msg[-tail_keep:] if tail_keep > 0 else []
+        middle_end = len(self.raw_msg) - tail_keep if tail_keep > 0 else len(self.raw_msg)
+        middle_msgs = self.raw_msg[head_keep:middle_end]
+        if not middle_msgs:
+            return False
+
+        summary_prompt = [
+            { 'role': 'system', 'content': self.prompt},
+            { 'role': 'user', 'content': json.dumps(middle_msgs, ensure_ascii=False)}
+        ]
+
+        try:
+            summary_res = self.llm.ask(summary_prompt, stream=False)
+        except Exception as exc:
+            logger.warning('Auto-dream compression failed: %s', exc)
+            return False
+
+        summary_text = (summary_res.get('content') or '').strip()
+        if not summary_text:
+            logger.warning('Auto-dream compression returned empty summary.')
+            return False
+
+        logger.debug('\n== Before Dream ==\n%s', self.readable_format(self.raw_msg))
+        
+        summary_msg = {
+            'role': 'system',
+            'content': '[对话历史摘要]\n' + summary_text,
+        }
+        original_count = len(self.raw_msg)
+        self.raw_msg = head_msgs + [summary_msg] + tail_msgs
+        logger.info(
+            'Auto-dream compressed memory: %s msgs -> %s msgs.',
+            original_count,
+            len(self.raw_msg),
+        )
+        
+        logger.debug('\n== After Dream ==\n%s', self.readable_format(self.raw_msg))
+        return True
+    
+class BaseHandler():
+    '''Base handler with some dummy tools.'''
+    def __init__(self, llm: LLM):
+        self.llm = llm
+        self.location_candidates: Optional[list[str]] = None
+        self.deity_candidates: Optional[list[str]] = None
+    
+    def extract_json_object(self, text: str) -> dict:
+        '''Best-effort extract a JSON object from model output.'''
+        if not text:
+            return {}
+        cleaned = text.strip()
+        if cleaned.startswith('```'):
+            cleaned = re.sub(r'^```[a-zA-Z]*\n?', '', cleaned)
+            cleaned = re.sub(r'\n?```$', '', cleaned)
+        try:
+            parsed = json.loads(cleaned)
+            return parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            pass
+
+        match = re.search(r'\{[\s\S]*\}', cleaned)
+        if not match:
+            return {}
+        try:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+
+    def get_location_candidates(self) -> list[str]:
+        if self.location_candidates is None:
+            self.location_candidates = NavigationUtils.get_location_list()
+        return self.location_candidates
+
+    def get_deity_candidates(self) -> list[str]:
+        if self.deity_candidates is None:
+            deity_list = NavigationUtils.get_deity_list()
+            if deity_list and deity_list[0].get('query_error'):
+                self.deity_candidates = []
+            else:
+                self.deity_candidates = [item.get('name', '') for item in deity_list if item.get('name')]
+        return self.deity_candidates
+
+    def align_entity(self, entity_type: str, query: str) -> str:
+        '''Align user entity mention to a canonical location/deity name via LLM.'''
+        if not query or not isinstance(query, str):
+            return query
+
+        if entity_type == 'location':
+            candidates = self.get_location_candidates()
+        elif entity_type == 'deity':
+            candidates = self.get_deity_candidates()
+        else:
+            return query
+
+        if not candidates:
+            return query
+        if query in candidates:
+            return query
+
+        payload = {
+            'entity_type': entity_type,
+            'query': query,
+            'candidates': candidates
+        }
+        try:
+            align_res = self.llm.ask([
+                {'role': 'system', 'content': NavigationUtils.alignment_prompt},
+                {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}
+            ], stream=False)
+            parsed = self.extract_json_object(align_res.get('content', ''))
+        except Exception as exc:
+            logger.warning('Entity alignment failed (%s): %s', entity_type, exc)
+            return query
+
+        aligned_name = (parsed.get('aligned_name') or '').strip()
+        if aligned_name and aligned_name in candidates:
+            logger.info('Entity aligned: [%s] %s -> %s', entity_type, query, aligned_name)
+            return aligned_name
+        return query
+
+class ToolHandler(BaseHandler):
     '''Extract, Execute tools. Return the results.'''
     def __init__(self, llm: LLM, tool_schema: list[dict]):
-        self.llm = llm
+        super().__init__(llm)
         self.tool_map = {}
         for tool in tool_schema:
             name = tool['function']['name']
@@ -90,7 +227,7 @@ class ToolHandler():
                 })
                 continue
             params_str = json.dumps(params, ensure_ascii=False)
-            print(f'\n> Tool Calling 🔄 {name}\n  params: {params_str}\n')
+            logger.info(f'\nTool Calling 🔄 {name}\n  params: {params_str}\n')
             result = self.tool_map[name](**params) if name in self.tool_map else self.undefined_tool()
             res.append({
                 'role': 'tool',
@@ -110,7 +247,9 @@ class ToolHandler():
 
     def search_map(self, start: str, end: str) -> str:
         '''A dummy tool to search the map.'''
-        path = NavigationUtils.search_path(start, end)
+        start_aligned = self.align_entity('location', start)
+        end_aligned = self.align_entity('location', end)
+        path = NavigationUtils.search_path(start_aligned, end_aligned)
         res = self.llm.ask([
             {'role': 'system', 'content': NavigationUtils.space_prompt},
             {'role': 'user', 'content': json.dumps(path, ensure_ascii=False)}
@@ -124,7 +263,8 @@ class ToolHandler():
     
     def get_location_detail(self, location_name: str) -> str:
         '''A dummy tool to get detailed location info.'''
-        info = NavigationUtils.get_location_info(location_name)
+        aligned_name = self.align_entity('location', location_name)
+        info = NavigationUtils.get_location_info(aligned_name)
         res = self.llm.ask([
             {'role': 'system', 'content': NavigationUtils.space_prompt},
             {'role': 'user', 'content': json.dumps(info, ensure_ascii=False)}
@@ -156,10 +296,11 @@ class ToolHandler():
 
     def get_deity_detail(self, deity_name: str) -> str:
         '''A dummy tool to get detailed deity info.'''
-        info = NavigationUtils.get_deity_info([deity_name])
+        aligned_name = self.align_entity('deity', deity_name)
+        info = NavigationUtils.get_deity_info([aligned_name])
         if info and isinstance(info, list):
             info = info[0]
-        else: info = {"error": "神祇信息未找到"}
+        else: info = {"error": "未找到，请检查名称是否准确"}
         return json.dumps(info, ensure_ascii=False)
 
     def undefined_tool(self, **kwargs) -> str:
@@ -168,7 +309,7 @@ class ToolHandler():
 
 class ToolAgent():
     ''''An agent that can use tools.'''
-    def __init__(self, llm: LLM, system_prompt: str, sop_list: str, handler: ToolHandler, work_mem: WorkMemory, max_turns = 10, max_retries = 2):
+    def __init__(self, llm: LLM, system_prompt: str, sop_list: str, handler: ToolHandler, work_mem: WorkMemory, max_turns = 10, max_retries = 2, threshold = 2500):
         self.llm = llm
         self.work_mem = work_mem
         self.tokens = 0
@@ -180,6 +321,7 @@ class ToolAgent():
         self.max_retries = max_retries
         self.valid_tools = []
         self.state: Literal['executing', 'done', 'error'] = 'done'
+        self.compact_threshold = threshold
         
     def run(self):
         '''Run the agent loop.'''
@@ -187,12 +329,17 @@ class ToolAgent():
         while(self.cur_turn < self.max_turns and self.state != 'error'):
             logger.info(f'=== Turn {self.cur_turn} ===')
             cur_input = self.get_user_input()
-            if cur_input == 'exit':
+            if cur_input == '/exit':
                 break
+            if cur_input == '/memory':
+                logger.debug('\n== Current Work Memory ==\n%s', self.work_mem.readable_format(self.work_mem.raw_msg))
+                continue
             self.work_mem.add({'role': 'user', 'content': cur_input})
             self.state = 'executing'
             self.update_valid_tools()
             while self.state != 'done':
+                if self.llm.last_token_cnt > self.compact_threshold:
+                    self.work_mem.auto_dream()
                 gen = self.chat()
                 res = None
                 while True:
@@ -211,14 +358,13 @@ class ToolAgent():
                 if tool_calls:
                     tool_results = self.handler.execute_tool(tool_calls)
                     for tool_res in tool_results:
-                        # print(f"\n> Tool Result 🛠️\n{tool_res['content']}\n")
                         self.work_mem.add(tool_res)
                 else:
                     self.state = 'done'
+                        
             self.cur_turn += 1
         if self.state == 'error':
-            logger.error('Agent stopped due to error.')            
-        logger.debug('[RAW Mem Start]\n%s\n[RAW Mem End]', self.work_mem.readable_format())
+            logger.error('Agent stopped due to error.')
             
     def chat(self) -> Generator[str, None, dict | None]:
         '''Multi-turn chat given a user input.'''
@@ -268,11 +414,11 @@ def main():
     tool_schema_path = MEM_DIR / 'tool_schema.json'
     with open(tool_schema_path, 'r', encoding='utf-8') as f:
         tool_schema = json.load(f)
-    handler_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
+    handler_llm = LLM(LLM_CONFIG['qwen'], model='qwen3.5-flash')
     handler = ToolHandler(handler_llm, tool_schema)
-    work_mem_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
+    work_mem_llm = LLM(LLM_CONFIG['qwen'], model='qwen3.5-flash')
     work_mem = WorkMemory(work_mem_llm)
-    agent_loop_llm = LLM(LLM_CONFIG['qwen'], model='qwen3.5-plus')
+    agent_loop_llm = LLM(LLM_CONFIG['qwen'], model='qwen3.6-flash')
     agent = ToolAgent(agent_loop_llm, system_prompt, sop_list, handler, work_mem, max_turns=100)
     agent.run()
     

@@ -7,6 +7,7 @@ ModelName = Literal[
     "deepseek-reasoner",
     "qwen3.5-plus",
     "qwen3.5-flash",
+    "qwen3.6-flash"
 ]
 
 class LLM:
