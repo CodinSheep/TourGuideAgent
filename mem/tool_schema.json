@@ -1,7 +1,7 @@
 [
   {"type": "function", "function": {
     "name": "read_sop",
-    "description": "[必须首选调用] 在处理导航、占卜等任务前，必须先调用此工具获取具体的操作规范步骤",
+    "description": "先调用此工具获取具体的操作规范步骤",
     "parameters": {"type": "object", "properties": {
       "sop_id": {"type": "integer", "description": "SOP编号"}
     }, "required": ["sop_id"]}
@@ -15,12 +15,8 @@
     }, "required": ["start", "end"]}
   }},
   {"type": "function", "function": {
-    "name": "get_map",
-    "description": "该工具会获取地图上所有地点的名称，当用户提供模糊或错误地点时可以比对。注意：该工具开销极大，非必要时不调用"
-  }},
-  {"type": "function", "function": {
     "name": "get_location_detail",
-    "description": "该工具会获取某地点的详细信息，直接引用结果即可",
+    "description": "获取某地点的详细信息，主要是简介、相邻节点。",
     "parameters": {"type": "object", "properties": {
       "location_name": {"type": "string", "description": "地点名称"}
     }, "required": ["location_name"]}
@@ -32,14 +28,6 @@
       "sex": {"type": "string", "description": "用户的性别，输入男或女"},
       "question": {"type": "string", "description": "用户想占卜的问题"}
     }, "required": ["sex", "question"]}
-  }},
-  {"type": "function", "function": {
-    "name": "get_proper_deity",
-    "description": "根据用户的意图/需求，推荐合适的神祇，返回详细介绍信息",
-    "parameters": {"type": "object", "properties": {
-      "user_query": {"type": "string", "description": "用户的意图或需求描述"},
-      "top_k": {"type": "integer", "description": "最多返回的神祇数量，默认3"}
-    }, "required": ["user_query"]}
   }},
   {"type": "function", "function": {
     "name": "get_deity_detail",

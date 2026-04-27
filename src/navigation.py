@@ -1,10 +1,5 @@
 from neomodel.config import get_config
-from .graphdb import Location, Deity
-
-# 设置Neo4j配置（从spacedb.py复制）
-config = get_config()
-config.database_url = 'bolt://neo4j:clearlove.7@localhost:7687'
-from neomodel.sync_.database import db
+from .graphdb import Location, db
 
 class NavigationUtils:
     
@@ -20,20 +15,10 @@ class NavigationUtils:
     '''
     
     deity_prompt = '''
-        用户会提供一个查询意图和一个包含神仙信息的JSON列表。
-        你需要匹配用户的查询意图和神仙的tag信息，并推荐所有相关的神仙（越多越好）。
-        以JSON列表返回推荐的神仙名称，不要添加任何多余的内容。
-        
-        **例子：** 
-        [查询意图]： "我想求财运"
-        [神仙列表]：
-        [
-            {"name": "如意财神赵公元帅", "tag": "财神、招财、玄坛、商贸"}
-            ......
-            {"name": "文昌司禄宏仁帝君", "tag": "科举、功名利禄、文运、学业"}
-            ......
-        ]
-        [返回结果]：["如意财神赵公元帅", "文昌司禄宏仁帝君", ...]
+        你需要匹配用户的需求和神仙的职能，并推荐相关的神仙。
+        如果用户的输入与神仙职能无关，直接返回一个JSON空列表 []。
+        以JSON列表返回推荐的神仙名称，不要添加任何多余的内容，比如["name_1", "name_2", ...]。
+        如果没有任何神仙相关，返回一个空列表 []。
         '''
 
     alignment_prompt = '''
@@ -234,3 +219,27 @@ class NavigationUtils:
                 "location": row[2] or []
             })
         return result
+
+    @classmethod
+    def format_retrieved_deities(cls, deity_infos: list[dict]) -> str:
+        """Render retrieved deity info as markdown blocks."""
+        if not deity_infos:
+            return ''
+
+        parts: list[str] = []
+        for item in deity_infos:
+            name = str(item.get('name', '')).strip()
+            description = str(item.get('description', '')).strip()
+            locations = item.get('location', []) or []
+            parts.append(f'## {name}')
+            parts.append('')
+            if locations:
+                if isinstance(locations, list):
+                    location_text = '、'.join(str(loc) for loc in locations if str(loc).strip())
+                else:
+                    location_text = str(locations)
+                parts.append(f'- 位置：{location_text}')
+            if description:
+                parts.append(f'- 简介：{description}')
+            parts.append('')
+        return '\n'.join(parts).rstrip()

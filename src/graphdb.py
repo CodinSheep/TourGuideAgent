@@ -120,15 +120,16 @@ def build_graph():
     # 定义中轴线位置列表
     axis_locations = [
         {"name": "入口", "desc": "南门入口", "floor": 1},
-        {"name": "钟鼓楼", "floor": 1},
-        {"name": "前院", "desc": "敬香处，钟鼓楼与东岳殿之间", "floor": 1},
+        {"name": "门楼", "floor": 1},
+        {"name": "前院", "desc": "敬香处，门楼与东岳殿之间", "floor": 1},
         {"name": "东岳殿", "floor": 1},
         {"name": "中庭", "desc": "东岳殿与三清殿之间", "floor": 1},
         {"name": "三清殿", "floor": 1},
         {"name": "后院", "desc": "三清殿与玉皇殿之间", "floor": 1},
         {"name": "玉皇殿", "floor": 1},
-        {"name": "藏经阁", "floor": 2},
-        {"name": "老君堂", "floor": 3},
+        {"name": "图书馆", "floor": 2},
+        {"name": "藏经阁", "floor": 3},
+        {"name": "老君堂", "floor": 4},
     ]
 
     # 创建位置并添加到中轴线区域
@@ -139,18 +140,20 @@ def build_graph():
         axis_nodes.append(node)
 
     # 解包节点
-    entrance, zhong_gu, gate_courtyard, dongyue_main, midyard, sanqing_main, backyard, rear_1f, rear_2f, rear_3f = axis_nodes
+    entrance, zhong_gu, gate_courtyard, dongyue_main, midyard, sanqing_main, backyard, rear_1f, rear_2f, rear_3f, rear_4f = axis_nodes
 
     # --- 构建中轴线连接 (双向物理路径) ---
     # 水平连接：从入口到玉皇殿，方向均为 north-south
-    for i in range(len(axis_nodes) - 3):  # 排除最后两个垂直节点
+    for i in range(len(axis_nodes) - 4):  # 排除最后三个垂直节点
         connect_two_way(axis_nodes[i], axis_nodes[i+1], "north", "south")
 
     # 垂直连接
     connect_two_way(rear_1f, rear_2f, "above", "below", "upstairs", "downstairs")
     connect_two_way(rear_2f, rear_3f, "above", "below", "upstairs", "downstairs")
+    connect_two_way(rear_3f, rear_4f, "above", "below", "upstairs", "downstairs")
     rear_1f.above.connect(rear_2f)
     rear_2f.above.connect(rear_3f)
+    rear_3f.above.connect(rear_4f)
 
     # ==========================================
     # 2. 左右庑区域
