@@ -1,0 +1,83 @@
+{ 
+  "meta": {
+    "description": "世应，shi表示第几爻，1为初爻，6为上爻，应=(shi + 2) % 6 + 1"
+  },
+
+  "shiying": {
+
+    "111111": {"full_name": "乾为天", "palace": "乾宫金", "type": "本宫", "shi": 6},
+    "111110": {"full_name": "天风姤", "palace": "乾宫金", "type": "一世", "shi": 1},
+    "111100": {"full_name": "天山遁", "palace": "乾宫金", "type": "二世", "shi": 2},
+    "111000": {"full_name": "天地否", "palace": "乾宫金", "type": "三世", "shi": 3},
+    "110000": {"full_name": "风地观", "palace": "乾宫金", "type": "四世", "shi": 4},
+    "100000": {"full_name": "山地剥", "palace": "乾宫金", "type": "五世", "shi": 5},
+    "101000": {"full_name": "火地晋", "palace": "乾宫金", "type": "游魂", "shi": 4},
+    "101111": {"full_name": "火天大有", "palace": "乾宫金", "type": "归魂", "shi": 3},
+
+    "010010": {"full_name": "坎为水", "palace": "坎宫水", "type": "本宫", "shi": 6},
+    "010011": {"full_name": "水泽节", "palace": "坎宫水", "type": "一世", "shi": 1},
+    "010001": {"full_name": "水雷屯", "palace": "坎宫水", "type": "二世", "shi": 2},
+    "010101": {"full_name": "水火既济", "palace": "坎宫水", "type": "三世", "shi": 3},
+    "011101": {"full_name": "泽火革", "palace": "坎宫水", "type": "四世", "shi": 4},
+    "001101": {"full_name": "雷火丰", "palace": "坎宫水", "type": "五世", "shi": 5},
+    "000101": {"full_name": "地火明夷", "palace": "坎宫水", "type": "游魂", "shi": 4},
+    "000010": {"full_name": "地水师", "palace": "坎宫水", "type": "归魂", "shi": 3},
+
+    "100100": {"full_name": "艮为山", "palace": "艮宫土", "type": "本宫", "shi": 6},
+    "100101": {"full_name": "山火贲", "palace": "艮宫土", "type": "一世", "shi": 1},
+    "100111": {"full_name": "山天大畜", "palace": "艮宫土", "type": "二世", "shi": 2},
+    "100011": {"full_name": "山泽损", "palace": "艮宫土", "type": "三世", "shi": 3},
+    "101011": {"full_name": "火泽睽", "palace": "艮宫土", "type": "四世", "shi": 4},
+    "111011": {"full_name": "天泽履", "palace": "艮宫土", "type": "五世", "shi": 5},
+    "110011": {"full_name": "风泽中孚", "palace": "艮宫土", "type": "游魂", "shi": 4},
+    "110100": {"full_name": "风山渐", "palace": "艮宫土", "type": "归魂", "shi": 3},
+
+    "001001": {"full_name": "震为雷", "palace": "震宫木", "type": "本宫", "shi": 6},
+    "001000": {"full_name": "雷地豫", "palace": "震宫木", "type": "一世", "shi": 1},
+    "001010": {"full_name": "雷水解", "palace": "震宫木", "type": "二世", "shi": 2},
+    "001110": {"full_name": "雷风恒", "palace": "震宫木", "type": "三世", "shi": 3},
+    "000110": {"full_name": "地风升", "palace": "震宫木", "type": "四世", "shi": 4},
+    "010110": {"full_name": "水风井", "palace": "震宫木", "type": "五世", "shi": 5},
+    "011110": {"full_name": "泽风大过", "palace": "震宫木", "type": "游魂", "shi": 4},
+    "011001": {"full_name": "泽雷随", "palace": "震宫木", "type": "归魂", "shi": 3},
+
+    "110110": {"full_name": "巽为风", "palace": "巽宫木", "type": "本宫", "shi": 6},
+    "110111": {"full_name": "风天小畜", "palace": "巽宫木", "type": "一世", "shi": 1},
+    "110101": {"full_name": "风火家人", "palace": "巽宫木", "type": "二世", "shi": 2},
+    "110001": {"full_name": "风雷益", "palace": "巽宫木", "type": "三世", "shi": 3},
+    "111001": {"full_name": "天雷无妄", "palace": "巽宫木", "type": "四世", "shi": 4},
+    "101001": {"full_name": "火雷噬嗑", "palace": "巽宫木", "type": "五世", "shi": 5},
+    "100001": {"full_name": "山雷颐", "palace": "巽宫木", "type": "游魂", "shi": 4},
+    "100110": {"full_name": "山风蛊", "palace": "巽宫木", "type": "归魂", "shi": 3},
+
+    "101101": {"full_name": "离为火", "palace": "离宫火", "type": "本宫", "shi": 6},
+    "101100": {"full_name": "火山旅", "palace": "离宫火", "type": "一世", "shi": 1},
+    "101110": {"full_name": "火风鼎", "palace": "离宫火", "type": "二世", "shi": 2},
+    "101010": {"full_name": "火水未济", "palace": "离宫火", "type": "三世", "shi": 3},
+    "100010": {"full_name": "山水蒙", "palace": "离宫火", "type": "四世", "shi": 4},
+    "110010": {"full_name": "风水涣", "palace": "离宫火", "type": "五世", "shi": 5},
+    "111010": {"full_name": "天水讼", "palace": "离宫火", "type": "游魂", "shi": 4},
+    "111101": {"full_name": "天火同人", "palace": "离宫火", "type": "归魂", "shi": 3},
+
+    "000000": {"full_name": "坤为地", "palace": "坤宫土", "type": "本宫", "shi": 6},
+    "000001": {"full_name": "地雷复", "palace": "坤宫土", "type": "一世", "shi": 1},
+    "000011": {"full_name": "地泽临", "palace": "坤宫土", "type": "二世", "shi": 2},
+    "000111": {"full_name": "地天泰", "palace": "坤宫土", "type": "三世", "shi": 3},
+    "001111": {"full_name": "雷天大壮", "palace": "坤宫土", "type": "四世", "shi": 4},
+    "011111": {"full_name": "泽天夬", "palace": "坤宫土", "type": "五世", "shi": 5},
+    "010111": {"full_name": "水天需", "palace": "坤宫土", "type": "游魂", "shi": 4},
+    "010000": {"full_name": "水地比", "palace": "坤宫土", "type": "归魂", "shi": 3},
+
+    "011011": {"full_name": "兑为泽", "palace": "兑宫金", "type": "本宫", "shi": 6},
+    "011010": {"full_name": "泽水困", "palace": "兑宫金", "type": "一世", "shi": 1},
+    "011000": {"full_name": "泽地萃", "palace": "兑宫金", "type": "二世", "shi": 2},
+    "011100": {"full_name": "泽山咸", "palace": "兑宫金", "type": "三世", "shi": 3},
+    "010100": {"full_name": "水山蹇", "palace": "兑宫金", "type": "四世", "shi": 4},
+    "000100": {"full_name": "地山谦", "palace": "兑宫金", "type": "五世", "shi": 5},
+    "001100": {"full_name": "雷山小过", "palace": "兑宫金", "type": "游魂", "shi": 4},
+    "001011": {"full_name": "雷泽归妹", "palace": "兑宫金", "type": "归魂", "shi": 3}
+    
+  },
+
+  "mapping": ["上爻", "五爻", "四爻", "三爻", "二爻", "初爻"]
+}
