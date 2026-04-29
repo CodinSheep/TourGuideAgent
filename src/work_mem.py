@@ -4,7 +4,6 @@ from .config import *
 import json
 import re
 from datetime import datetime   
-from .navigation import NavigationUtils
 
 class WorkMemory():
     ''' A simple message list '''
@@ -103,22 +102,4 @@ class WorkMemory():
         self.cur_context_length = 0
 
     def auto_retrieve(self, user_input) -> str:
-        '''Extract retrieval keywords from the latest user input and find matching fact files.'''
-        deity_list = NavigationUtils.get_deity_list()
-        msg = [
-            {"role": "system", "content": NavigationUtils.deity_prompt + '\n\n以下是候选列表：\n\n' + json.dumps(deity_list, ensure_ascii=False, indent=2)},
-            {"role": "user", "content": f"用户输入: {user_input}"}
-        ]
-        res = self.llm.ask(msgs=msg, stream=False)
-        candidates = self.llm.parse_candidate_json(res.get('content', ''))
-        res = ''
-        if not candidates:
-            # TODO: fallback, bm25 & rag
-            pass
-        else:
-            deity_infos = NavigationUtils.get_deity_info(candidates)
-            res += NavigationUtils.format_retrieved_deities(deity_infos)
-            logger.info(f'Auto-retrieve candidates: {candidates}')
-        if res:
-            res = '[系统提示]\n以下为根据用户输入自动召回的相关信息，供参考：\n\n' + res
-        return res
+        return ''

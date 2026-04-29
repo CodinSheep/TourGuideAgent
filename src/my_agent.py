@@ -4,98 +4,14 @@ from typing import Generator, Optional, Literal
 import json
 import re
 from datetime import datetime
-from .divination import LiuYaoUtils
-from .navigation import NavigationUtils
 from .work_mem import WorkMemory
 
 from .config import *
-        
-class BaseHandler():
-    '''Base handler with some dummy tools.'''
-    def __init__(self, llm: LLM):
-        self.llm = llm
-        self.location_candidates: Optional[list[str]] = None
-        self.deity_candidates: Optional[list[str]] = None
-    
-    def extract_json_object(self, text: str) -> dict:
-        '''Best-effort extract a JSON object from model output.'''
-        if not text:
-            return {}
-        cleaned = text.strip()
-        if cleaned.startswith('```'):
-            cleaned = re.sub(r'^```[a-zA-Z]*\n?', '', cleaned)
-            cleaned = re.sub(r'\n?```$', '', cleaned)
-        try:
-            parsed = json.loads(cleaned)
-            return parsed if isinstance(parsed, dict) else {}
-        except json.JSONDecodeError:
-            pass
 
-        match = re.search(r'\{[\s\S]*\}', cleaned)
-        if not match:
-            return {}
-        try:
-            parsed = json.loads(match.group(0))
-            return parsed if isinstance(parsed, dict) else {}
-        except json.JSONDecodeError:
-            return {}
-
-    def get_location_candidates(self) -> list[str]:
-        if self.location_candidates is None:
-            self.location_candidates = NavigationUtils.get_location_list()
-        return self.location_candidates
-
-    def get_deity_candidates(self) -> list[str]:
-        if self.deity_candidates is None:
-            deity_list = NavigationUtils.get_deity_list()
-            if deity_list and deity_list[0].get('query_error'):
-                self.deity_candidates = []
-            else:
-                self.deity_candidates = [item.get('name', '') for item in deity_list if item.get('name')]
-        return self.deity_candidates
-
-    def align_entity(self, entity_type: str, query: str) -> str:
-        '''Align user entity mention to a canonical location/deity name via LLM.'''
-        if not query or not isinstance(query, str):
-            return query
-
-        if entity_type == 'location':
-            candidates = self.get_location_candidates()
-        elif entity_type == 'deity':
-            candidates = self.get_deity_candidates()
-        else:
-            return query
-
-        if not candidates:
-            return query
-        if query in candidates:
-            return query
-
-        payload = {
-            'entity_type': entity_type,
-            'query': query,
-            'candidates': candidates
-        }
-        try:
-            align_res = self.llm.ask([
-                {'role': 'system', 'content': NavigationUtils.alignment_prompt},
-                {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}
-            ], stream=False)
-            parsed = self.extract_json_object(align_res.get('content', ''))
-        except Exception as exc:
-            logger.warning('Entity alignment failed (%s): %s', entity_type, exc)
-            return query
-
-        aligned_name = (parsed.get('aligned_name') or '').strip()
-        if aligned_name and aligned_name in candidates:
-            logger.info('Entity aligned: [%s] %s -> %s', entity_type, query, aligned_name)
-            return aligned_name
-        return query
-
-class ToolHandler(BaseHandler):
+class ToolHandler():
     '''Extract, Execute tools. Return the results.'''
     def __init__(self, llm: LLM, tool_schema: list[dict]):
-        super().__init__(llm)
+        self.llm = llm
         self.tool_map = {}
         for tool in tool_schema:
             name = tool['function']['name']
@@ -134,101 +50,6 @@ class ToolHandler(BaseHandler):
             })
         return res
     
-    def read_sop(self, sop_id: int) -> str:
-        '''Read SOP from ./mem/sop/{sop_id}.md and return raw markdown section text.'''
-        sop_path = MEM_DIR / 'sop' / f'{sop_id}.md'
-        if not sop_path.exists():
-            return f'SOP文件不存在: {sop_path}'
-        with open(sop_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-        return content
-
-    def search_map(self, start: str, end: str) -> str:
-        '''A dummy tool to search the map.'''
-        start_aligned = self.align_entity('location', start)
-        end_aligned = self.align_entity('location', end)
-        path = NavigationUtils.search_path(start_aligned, end_aligned)
-        res = self.llm.ask([
-            {'role': 'system', 'content': NavigationUtils.space_prompt},
-            {'role': 'user', 'content': json.dumps(path, ensure_ascii=False)}
-        ], stream=False)
-        return res['content']
-
-    def get_map(self) -> str:
-        '''A dummy tool to get all locations.'''
-        loc_list = NavigationUtils.get_location_list()
-        return json.dumps(loc_list, ensure_ascii=False)
-    
-    def get_location_detail(self, location_name: str) -> str:
-        '''A dummy tool to get detailed location info.'''
-        aligned_name = self.align_entity('location', location_name)
-        info = NavigationUtils.get_location_info(aligned_name)
-        res = self.llm.ask([
-            {'role': 'system', 'content': NavigationUtils.space_prompt},
-            {'role': 'user', 'content': json.dumps(info, ensure_ascii=False)}
-        ], stream=False)
-        return res['content']
-
-    def play_divination(self, sex: str, question: str) -> str:
-        '''A dummy tool to get & analyze divination.'''
-        divination = LiuYaoUtils.assemble_divination(sex, question)
-        LiuYaoUtils.display_divination(divination)
-        res = self.llm.ask([
-            {'role': 'system', 'content': LiuYaoUtils.prompt},
-            {'role': 'user', 'content': json.dumps(divination, ensure_ascii=False)}
-        ], stream=False)
-        return res['content']
-
-    def get_proper_deity(self, user_query: str, top_k: int = 3) -> str:
-        '''A dummy tool to get proper deity based on user query. TOP_K specifies how many candidates to return.'''
-        deity_list = NavigationUtils.get_deity_list()
-        if deity_list[0].get('query_error'):
-            return json.dumps(deity_list, ensure_ascii=False)
-        res = self.llm.ask([
-            {'role': 'system', 'content': NavigationUtils.deity_prompt},
-            {'role': 'user', 'content': json.dumps({ "user_query": user_query, "deity_list": deity_list }, ensure_ascii=False)}
-        ], stream=False)
-        candidates = json.loads(res['content'])[:top_k]
-        res = NavigationUtils.get_deity_info(candidates)
-        return json.dumps(res, ensure_ascii=False)
-
-    def get_deity_detail(self, deity_name: str) -> str:
-        '''A dummy tool to get detailed deity info.'''
-        aligned_name = self.align_entity('deity', deity_name)
-
-        brief_desc = ''
-        deity_info = NavigationUtils.get_deity_info([aligned_name])
-        if deity_info and isinstance(deity_info, list) and isinstance(deity_info[0], dict):
-            brief_desc = str(deity_info[0].get('description') or '').strip()
-
-        deity_dir = MEM_DIR / 'fact' / 'deity'
-        # Prefer exact filename, then numbered filename like 01_xxx.md.
-        candidates = [deity_dir / f'{aligned_name}.md']
-        candidates.extend(sorted(deity_dir.glob(f'*_{aligned_name}.md')))
-        if not candidates or not any(path.exists() for path in candidates):
-            # Fallback: tolerate partial matches in case of naming variants.
-            candidates = sorted(deity_dir.glob(f'*{aligned_name}*.md'))
-
-        doc_text = ''
-        for path in candidates:
-            if path.exists():
-                doc_text = path.read_text(encoding='utf-8')
-                break
-
-        if doc_text:
-            doc_text = re.sub(r'^\s*#\s+.*(?:\r?\n)+', '', doc_text.lstrip(), count=1)
-
-        if not brief_desc and not doc_text:
-            return f'未找到神祇资料：{aligned_name}'
-
-        parts = [f'## {aligned_name}', '']
-        parts.append('### 简要描述')
-        parts.append(brief_desc if brief_desc else '暂无数据库描述。')
-        parts.append('')
-        parts.append('### 详细介绍')
-        parts.append(doc_text if doc_text else '暂无对应文档内容。')
-        return '\n'.join(parts)
-
     def undefined_tool(self, **kwargs) -> str:
         '''Fallback for undefined tools.'''
         return '工具未定义。'

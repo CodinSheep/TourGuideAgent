@@ -3,13 +3,14 @@
 import logging
 from pathlib import Path
 from datetime import datetime
+from .config import PROJECT_ROOT
 
 def setup_logger(name: str = 'agent_pj', log_dir: str = "") -> logging.Logger:
     """ A logger system """
     # 确定日志目录
     if log_dir == "":
         # 获取项目根目录（src 目录的上一级）
-        project_root = Path(__file__).resolve().parent.parent
+        project_root = PROJECT_ROOT
         log_dir = str(project_root / 'logs')
     
     # 创建日志目录
