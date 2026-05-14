@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 from datetime import datetime
-from .config import PROJECT_ROOT
+from config import PROJECT_ROOT
 
 def setup_logger(name: str = 'agent_pj', log_dir: str = "") -> logging.Logger:
     """ A logger system """

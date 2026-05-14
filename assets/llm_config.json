@@ -6,5 +6,9 @@
     "deepseek": {
         "base_url": "https://api.deepseek.com",
         "api_key": "sk-672ec4ac6a9c4eaca5c3c0562b183ad0"
+    },
+    "siliconflow": {
+        "base_url": "https://api.siliconflow.cn/v1",
+        "api_key": "sk-wsdnyhbpjbyzvfzqlarsonzwekciyzoezjmbaxmchauxxgbx"
     }
 }

@@ -10,4 +10,10 @@ wheels/
 .venv
 
 # log files
-*.log
+logs
+
+# experiment data
+data
+
+# user specific files
+mem/user

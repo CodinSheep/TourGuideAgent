@@ -7,8 +7,14 @@ from typing import Any, Generator, Literal, overload
 ModelName = Literal[
     "deepseek-chat",
     "deepseek-reasoner",
+    "deepseek-v4-flash",
+    "deepseek-ai/DeepSeek-V4-Flash",
+    "deepseek-v4-pro",
     "qwen3.5-plus",
     "qwen3.5-flash",
+    "qwen3.5-122b-a10b",
+    "qwen3.5-35b-a3b",
+    "Qwen/Qwen3.6-35B-A3B",
     "qwen3.6-flash",
     "qwen3.6-flash-2026-04-16"
 ]
@@ -101,7 +107,7 @@ class LLM:
 
         return _normalize(parsed)
 
-    def ask_once(self, msgs: list[dict], tools: list[dict] | None = None) -> dict[str, Any]:
+    def ask_once(self, msgs: list[dict], tools: list[dict] | None = None, **kwargs) -> dict[str, Any]:
         '''Non-stream call. Return assistant role/content/tool_calls.'''
         req: dict[str, Any] = {
             'model': self.model,
@@ -110,7 +116,7 @@ class LLM:
         }
         if tools:
             req['tools'] = tools
-        resp = self.client.chat.completions.create(**req)
+        resp = self.client.chat.completions.create(**req, **kwargs)
         self.last_usage = getattr(resp, 'usage', None)
         self.last_token_cnt = self.last_usage.total_tokens if self.last_usage else 0
         msg = resp.choices[0].message
@@ -123,7 +129,7 @@ class LLM:
             result['tool_calls'] = tool_calls
         return result
         
-    def ask_stream(self, msgs: list[dict], tools: list[dict] | None = None) -> Generator[str, None, dict[str, Any]]:
+    def ask_stream(self, msgs: list[dict], tools: list[dict] | None = None, **kwargs) -> Generator[str, None, dict[str, Any]]:
         '''Stream call. Yield token chunks and return assistant role/content/tool_calls.'''
         content_parts = []
         tool_calls: dict[int, Any] = {}
@@ -137,7 +143,7 @@ class LLM:
         }
         if tools:
             req['tools'] = tools
-        gen = self.client.chat.completions.create(**req)
+        gen = self.client.chat.completions.create(**req, **kwargs)
         for chunk in gen:
             if chunk.choices:
                 delta = chunk.choices[0].delta
@@ -171,13 +177,13 @@ class LLM:
         return result
 
     @overload
-    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[False]) -> dict[str, Any]:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[False], **kwargs: Any) -> dict[str, Any]:
         ...
 
     @overload
-    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[True] = True) -> Generator[str, None, dict[str, Any]]:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: Literal[True] = True, **kwargs: Any) -> Generator[str, None, dict[str, Any]]:
         ...
 
-    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: bool = True) -> dict[str, Any] | Generator[str, None, dict[str, Any]]:
+    def ask(self, msgs: list[dict], tools: list[dict] | None = None, *, stream: bool = True, **kwargs) -> dict[str, Any] | Generator[str, None, dict[str, Any]]:
         '''Compatibility wrapper: stream=False -> ask_once, stream=True -> ask_stream.'''
-        return self.ask_stream(msgs, tools) if stream else self.ask_once(msgs, tools)
+        return self.ask_stream(msgs, tools, **kwargs) if stream else self.ask_once(msgs, tools, **kwargs)

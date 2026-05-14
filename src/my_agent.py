@@ -1,12 +1,12 @@
-from .llm import LLM
-from .logger import logger
+from llm import LLM
+from logger import logger
 from typing import Generator, Optional, Literal
 import json
 import re
 from datetime import datetime
-from .work_mem import WorkMemory
-
-from .config import *
+from memory import Memory
+from config import *
+import requests
 
 class ToolHandler():
     '''Extract, Execute tools. Return the results.'''
@@ -56,9 +56,9 @@ class ToolHandler():
 
 class ToolAgent():
     ''''An agent that can use tools.'''
-    def __init__(self, llm: LLM, system_prompt: str, sop_list: str, handler: ToolHandler, work_mem: WorkMemory, max_turns = 100, max_retries = 2):
+    def __init__(self, llm: LLM, system_prompt: str, sop_list: str, handler: ToolHandler, memory: Memory, max_turns = 100, max_retries = 2):
         self.llm = llm
-        self.work_mem = work_mem
+        self.memory = memory
         self.tokens = 0
         self.cur_turn = 0
         self.system_prompt = system_prompt
@@ -71,20 +71,18 @@ class ToolAgent():
         
     def run(self):
         '''Run the agent loop.'''
-        self.work_mem.add({'role': 'system', 'content': self.assemble_sys_prompt()})
+        self.memory.add({'role': 'system', 'content': self.assemble_sys_prompt()})
         while(self.cur_turn < self.max_turns and self.state != 'error'):
-            self.work_mem.auto_compact()
+            self.memory.auto_compact()
             logger.info(f'=== Turn {self.cur_turn} ===')
             cur_input = self.get_user_input()
             if cur_input == '/exit':
                 break
             elif cur_input == '/memory':
-                logger.debug('\n== Current Work Memory ==\n%s', self.work_mem.readable_format(self.work_mem.raw_msg))
+                logger.debug('\n== Current Work Memory ==\n%s', self.memory.readable_format(self.memory.raw_msg))
                 continue
-            retrieved_info = self.work_mem.auto_retrieve(cur_input)
-            cur_input += '\n\n' + retrieved_info
-            self.work_mem.add({'role': 'user', 'content': cur_input})
-            self.work_mem.auto_dream()
+            self.memory.add({'role': 'user', 'content': cur_input})
+            self.memory.auto_dream()
             self.state = 'executing'
             self.update_valid_tools()
             while self.state != 'done':
@@ -101,12 +99,12 @@ class ToolAgent():
                     logger.warning('LLM did not return a valid assistant message dict.')
                     self.state = 'error'
                     break
-                self.work_mem.add(res)
+                self.memory.add(res)
                 tool_calls = res.get('tool_calls') or []
                 if tool_calls:
                     tool_results = self.handler.execute_tool(tool_calls)
                     for tool_res in tool_results:
-                        self.work_mem.add(tool_res)
+                        self.memory.add(tool_res)
                 else:
                     self.state = 'done'
             self.cur_turn += 1
@@ -118,7 +116,7 @@ class ToolAgent():
         turn_tokens = 0
         gen: dict | None = None
         for attempt in range(self.max_retries + 1):
-            gen = yield from self.llm.ask(self.work_mem.raw_msg, self.valid_tools)
+            gen = yield from self.llm.ask(self.memory.raw_msg, self.valid_tools)
             used_tokens = int(self.llm.last_token_cnt or 0)
             turn_tokens = used_tokens
             self.tokens += used_tokens
@@ -131,7 +129,7 @@ class ToolAgent():
         print("\n")
         token_msg = f'Token usage - this turn: {turn_tokens}, total: {self.tokens}'
         logger.info(token_msg)
-        self.work_mem.cur_context_length = turn_tokens if turn_tokens > 0 else self.work_mem.cur_context_length
+        self.memory.cur_context_length = turn_tokens if turn_tokens > 0 else self.memory.cur_context_length
         return gen
             
     def get_user_input(self) -> str:
@@ -154,10 +152,10 @@ def main():
     system_prompt_path = ASSETS_DIR / 'system_prompt.md'
     with open(system_prompt_path, 'r', encoding='utf-8') as f:
         system_prompt = f.read()
-    layout_path = MEM_DIR / 'fact' / 'layout.md'
-    with open(layout_path, 'r', encoding='utf-8') as f:
-        layout = f.read()
-        system_prompt += '\n\n' + layout
+    meta_path = MEM_DIR / 'meta.md'
+    with open(meta_path, 'r', encoding='utf-8') as f:
+        meta = f.read()
+        system_prompt += '\n\n' + meta
     sop_list_path = MEM_DIR / 'sop_list.md'
     with open(sop_list_path, 'r', encoding='utf-8') as f:
         sop_list = f.read()
@@ -167,10 +165,9 @@ def main():
         
     handler_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
     handler = ToolHandler(handler_llm, tool_schema)
-    work_mem_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
-    work_mem = WorkMemory(work_mem_llm)
     agent_loop_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
-    agent = ToolAgent(agent_loop_llm, system_prompt, sop_list, handler, work_mem, max_turns=100)
+    memory = Memory()
+    agent = ToolAgent(agent_loop_llm, system_prompt, sop_list, handler, memory, max_turns=100)
     agent.run()
     
 if __name__ == "__main__":
