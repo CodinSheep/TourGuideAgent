@@ -1,3 +1,9 @@
+import sys
+from pathlib import Path
+_src_dir = Path(__file__).resolve().parent
+if str(_src_dir) not in sys.path:
+    sys.path.insert(0, str(_src_dir))
+
 from llm import LLM
 from logger import logger
 from typing import Generator, Optional, Literal, Callable, Any
@@ -390,6 +396,98 @@ class ToolAgent():
         if self.state == 'error':
             logger.error('Agent stopped due to error.')
             
+    def process_message(self, user_input: str):
+        """Process a single user message and yield structured events for SSE streaming.
+
+        Yields dicts with 'type' and 'data' keys.
+        Event types: token, tool_call, tool_result, done, error.
+        """
+        if self.cur_turn >= self.max_turns:
+            yield {'type': 'error', 'data': 'Maximum number of turns reached.'}
+            return
+
+        self.memory.auto_compact()
+        date = datetime.now().strftime('%Y/%m/%d (%a) %H:%M')
+        self.memory.add({'role': 'user', 'content': date + '\n' + user_input})
+        self.memory.auto_dream()
+        self.state = 'executing'
+        self.update_valid_tools()
+
+        full_content = ''   # accumulated raw content across all chat rounds
+        emitted_len = 0     # how many clean chars already emitted
+
+        while self.state != 'done':
+            gen = self.chat()
+            res = None
+            while True:
+                try:
+                    chunk = next(gen)
+                    if chunk:
+                        full_content += chunk
+                        # Strip <summary>…</summary> from the stream so the
+                        # frontend never sees internal memory-compaction markup.
+                        clean = re.sub(
+                            r'<summary>[\s\S]*?</summary>',
+                            '',
+                            full_content,
+                            flags=re.IGNORECASE,
+                        )
+                        new_part = clean[emitted_len:]
+                        if new_part:
+                            yield {'type': 'token', 'data': new_part}
+                        emitted_len = len(clean)
+                except StopIteration as e:
+                    res = e.value
+                    break
+
+            if not isinstance(res, dict):
+                yield {'type': 'error', 'data': 'LLM did not return a valid assistant message dict.'}
+                self.state = 'error'
+                return
+
+            self.memory.add(res)
+            tool_calls = res.get('tool_calls') or []
+            if tool_calls:
+                for tc in tool_calls:
+                    func = tc.get('function', {})
+                    yield {
+                        'type': 'tool_call',
+                        'data': {
+                            'name': func.get('name'),
+                            'arguments': func.get('arguments'),
+                            'id': tc.get('id'),
+                        }
+                    }
+                tool_results = self.handler.execute_tool(tool_calls)
+                for tr in tool_results:
+                    tc_id = tr.get('tool_call_id')
+                    tc_name = next(
+                        (tc.get('function', {}).get('name')
+                         for tc in tool_calls if tc.get('id') == tc_id),
+                        'unknown'
+                    )
+                    yield {
+                        'type': 'tool_result',
+                        'data': {
+                            'name': tc_name,
+                            'tool_call_id': tc_id,
+                            'content': tr.get('content', ''),
+                        }
+                    }
+                    self.memory.add(tr)
+            else:
+                self.state = 'done'
+                # Also strip summary from the final content sent in the done event.
+                final_clean = re.sub(
+                    r'<summary>[\s\S]*?</summary>',
+                    '',
+                    full_content,
+                    flags=re.IGNORECASE,
+                )
+                yield {'type': 'done', 'data': final_clean}
+
+        self.cur_turn += 1
+
     def chat(self) -> Generator[str, None, dict | None]:
         '''Multi-turn chat given a user input.'''
         turn_tokens = 0
@@ -425,8 +523,8 @@ class ToolAgent():
     def assemble_sys_prompt(self) -> str:
         return self.system_prompt + '\n\n' + self.memory.user_profile
     
-def main():
-    
+def create_agent() -> ToolAgent:
+    """Create and configure a ToolAgent for the museum tour guide."""
     system_prompt_path = ASSETS_DIR / 'system_prompt.md'
     with open(system_prompt_path, 'r', encoding='utf-8') as f:
         system_prompt = f.read()
@@ -441,11 +539,15 @@ def main():
     tool_schema_path = MEM_DIR / 'tool_schema.json'
     with open(tool_schema_path, 'r', encoding='utf-8') as f:
         tool_schema = json.load(f)
-        
+
     memory = Memory(max_context_length=10_000)
     handler = ToolHandler(tool_schema, {'recall': memory.recall, 'read_session': memory.read_session})
     agent_loop_llm = LLM(LLM_CONFIG['deepseek'], model='deepseek-chat')
-    agent = ToolAgent(agent_loop_llm, system_prompt, handler, memory, max_turns=100)
+    return ToolAgent(agent_loop_llm, system_prompt, handler, memory, max_turns=100)
+
+
+def main():
+    agent = create_agent()
     agent.run()
 
 if __name__ == "__main__":
