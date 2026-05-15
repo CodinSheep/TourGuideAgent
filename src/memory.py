@@ -120,7 +120,7 @@ class LongMemory():
         if self.bm25 is None:
             self._init_bm25()
         q_tokens = self._token(query)
-        scores = self.bm25.get_scores(q_tokens)
+        scores = self.bm25.get_scores(q_tokens) # type: ignore
         ranked_idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
         results = []
         while len(results) < top_k and ranked_idx:
@@ -337,36 +337,40 @@ class Memory:
         self.corpus_idx_map = []
         self.write_dir = MEM_DIR / 'user' / 'franxx'
         self.write_dir.mkdir(parents=True, exist_ok=True)
+        self.user_profile_path = self.write_dir / 'profile.md'
+        self.user_profile_path.touch(exist_ok=True)
 
         # Work memory
         self.raw_msg: list[dict] = []
         self.prompt = '''
             [System Prompt]
-            At the end of your next response, compress and summarize only the current conversation since the last compaction.
+            At the end of your next response, generate a structured memory summary.
 
-            You need to extract the user's needs, the assistant's responses, tool calls, the current conversation state, and other relevant information from the current session only.
+            The summary must follow this structure:
 
-            The summary must follow the structure below.
-
-            Format example:
             <summary>
             # User Profile
-            - New user profile information found in the current session.
+            - Provide the updated user profile after considering the current session.
+            - You may revise, remove, or replace outdated profile items from the existing system memory.
+            - Do not keep outdated profile information.
+
             # Historical Event Trajectory
-            - The user requested task A, and the assistant completed it by calling tool 1/2/3/...
-            - The user requested task B, and the assistant completed it by calling tools...
+            - Only list new events that happened in the current session.
+            - **DO NOT** repeat old historical events already present in the system memory.
+
             # Current State
-            - Current ongoing task A
-            - Current ongoing task B
+            - Only list the latest ongoing tasks or unresolved state after the current session.
+            - If there is no ongoing task, write "- None".
             </summary>
 
             **Note**:
             The summary must be returned inside the <summary> tags.
-            Only summarize the current session. Do not preserve, repeat, or rewrite old summaries already present in the system prompt.
             Every summary item must start with "-". Do not use numbered lists.
         '''
         self.cur_context_length = 0
         self.compact_threshold = max_context_length * 0.8
+        
+        self.reload()
 
     # ======================
     # Work memory methods
@@ -496,14 +500,27 @@ class Memory:
                 sections[current_section].append(stripped)
 
         return sections
-
+    
+    def _dedup_summary_items(self, items: list[str]) -> list[str]:
+        seen = set()
+        deduped = []
+        for item in items:
+            normalized = re.sub(r'\s+', ' ', item.strip())
+            if normalized in seen:
+                continue
+            seen.add(normalized)
+            deduped.append(item)
+        return deduped
+    
     def _merge_summary_sections(self, old_summary: str, new_summary: str) -> str:
         old_sections = self._parse_summary_sections(old_summary)
         new_sections = self._parse_summary_sections(new_summary)
 
         merged = {
-            'User Profile': old_sections['User Profile'] + new_sections['User Profile'],
-            'Historical Event Trajectory': old_sections['Historical Event Trajectory'] + new_sections['Historical Event Trajectory'],
+            'User Profile': new_sections['User Profile'] or old_sections['User Profile'],
+            'Historical Event Trajectory': self._dedup_summary_items(
+                old_sections['Historical Event Trajectory'] + new_sections['Historical Event Trajectory']
+            ),
             'Current State': new_sections['Current State'] or old_sections['Current State']
         }
 
@@ -514,6 +531,18 @@ class Memory:
             parts.append('')
 
         return '\n'.join(parts).strip()
+
+    def _update_user_profile(self, summary_text: str):
+        res = self._parse_summary_sections(summary_text)
+        user_profile = res.get('User Profile', [])
+        if not user_profile:
+            return
+        new_profile = '# User Profile\n'
+        for item in user_profile:
+            new_profile += f'{item}\n'
+        with open(self.user_profile_path, 'w') as f:
+            f.write(new_profile)
+        self.user_profile = new_profile
 
     def auto_compact(self):
         if self.cur_context_length < self.compact_threshold:
@@ -527,6 +556,11 @@ class Memory:
         if not summary_text:
             return
 
+        marker_match = re.search(r'\n#+\s*Current State\b|\n#+\s*当前状态\b', summary_text)
+        clean_summary = summary_text
+        if marker_match:
+            clean_summary = summary_text[:marker_match.start()].rstrip()
+        
         clean_raw_msg = self._clean_msg_for_long_memory(self.raw_msg)
         if not clean_raw_msg:
             return
@@ -537,7 +571,7 @@ class Memory:
         self.remember(
             session_id=session_id,
             date=date,
-            summary=summary_text,
+            summary=clean_summary,
             raw_msg_list=clean_raw_msg
         )
         logger.info(f'Work memory compacted into long memory session: {session_id}')
@@ -546,6 +580,7 @@ class Memory:
         if system_msg is not None and isinstance(system_msg.get('content'), str):
             base_prompt, old_summary = self._split_system_prompt_and_summary(system_msg['content'])
             merged_summary = self._merge_summary_sections(old_summary, summary_text)
+            self._update_user_profile(merged_summary)
             system_msg['content'] = base_prompt.rstrip() + '\n\n' + merged_summary
             self.raw_msg = [system_msg]
         else:
@@ -628,6 +663,9 @@ class Memory:
 
         self.bm25 = None
         print(f'[Memory] Reloaded {len(self.emb_sessions)} sessions')
+        
+        with open(self.user_profile_path, 'r', encoding='utf-8') as f:
+            self.user_profile = f.read()
 
     def remember(self, session_id, date, summary, raw_msg_list):
         '''
@@ -673,7 +711,7 @@ class Memory:
     def recall(self, query: str, top_k=5) -> str:
         '''Recall relevant sessions based on BM25 and RAG, then rerank with a cross-encoder. Return id + date + summary, no raw messages.'''
         if not self.emb_sessions:
-            return ''
+            return 'No relevant information found'
         
         res_bm25 = self.bm25_recall(query, top_k=top_k * 2)
         res_rag = self.rag_recall(query, top_k=top_k * 2)
@@ -712,10 +750,14 @@ class Memory:
 
         for s in top_sessions:
             this_session = self.emb_sessions[s['session_idx']]
+            summary_text = this_session.get('summary', '')
+            summary = self._parse_summary_sections(summary_text)
+            historical_events = summary.get('Historical Event Trajectory', [])
+            event_text = '\n'.join(historical_events) if historical_events else '- None'
             output += (
                 f"Session ID: {this_session['id']}\n"
                 f"Date: {this_session['date']}\n"
-                f"Summary:\n{this_session.get('summary', '')}\n\n"
+                f"Summary:\n{event_text}\n\n"
             )
 
         return output
@@ -725,7 +767,7 @@ class Memory:
             self._init_bm25()
 
         q_tokens = self._token(query)
-        scores = self.bm25.get_scores(q_tokens)
+        scores = self.bm25.get_scores(q_tokens) # type: ignore
 
         ranked_idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
         results = []
@@ -830,6 +872,23 @@ class Memory:
 
         return reranked_top_sessions
 
+    def read_session(self, sid_list):
+        '''Read full messages of sessions by session ids.'''
+        output = ''
+
+        for sid in sid_list:
+            session = next((s for s in self.emb_sessions if s['id'] == sid), None)
+            if session is None:
+                continue
+            output += f"# Session ID: {session['id']}\nDate: {session['date']}\nMessages:\n"
+            for msg in session['raw_msg']:
+                role = msg.get('role', 'unknown').upper()
+                content = msg.get('content', '')
+                output += f"== {role} ==\n{content}\n"
+            output += '\n'
+
+        return output
+    
     def clear_long_memory(self):
         self.emb_sessions = []
         self.bm25 = None

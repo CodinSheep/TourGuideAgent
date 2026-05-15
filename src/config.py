@@ -7,5 +7,3 @@ MEM_DIR = PROJECT_ROOT / 'mem'
 DATA_DIR = PROJECT_ROOT / 'data'
 
 LLM_CONFIG = json.loads((ASSETS_DIR / 'llm_config.json').read_text(encoding='utf-8'))
-
-CC0_URL = "https://openaccess-api.clevelandart.org/api/artworks/" 

@@ -2,17 +2,100 @@
     {
         "type": "function",
         "function": {
-            "name": "get_weather",
-            "description": "Get weather of a location, the user should supply a location first.",
+            "name": "recall",
+            "description": "Recall relevant long-term memory sessions. Use this tool only when the current context is insufficient and the user's question depends on previous conversations or stored user memory.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "location": {
+                    "query": {
                         "type": "string",
-                        "description": "The city and state, e.g. San Francisco, CA"
+                        "description": "A concise search query describing the missing past information needed to answer the user."
                     }
                 },
-                "required": ["location"]
+                "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_session",
+            "description": "Read detailed information of specific past sessions from long-term memory. Use this tool only when the 'recall' tool indicates that a specific past session is relevant and necessary to answer the user's question.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sid_list": {
+                        "type": "array",
+                        "description": "The IDs of the specific past sessions to read from long-term memory.",
+                        "items": {
+                            "type": "string",
+                            "description": "A session ID that was returned by the 'recall' tool as relevant to the current query."
+                        }
+                    }
+                },
+                "required": ["sid_list"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_cma_artworks",
+            "description": "Search artworks from the Cleveland Museum of Art. Use gallery to set a search scope, and q for keyword search. **WARNING: Using q only will search all galleries and is very slow and costly! Try to locate the gallery first!**",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "gallery": {
+                        "type": "string",
+                        "description": "Gallery or room number, such as 211, 235a, 210c."
+                    },
+                    "q": {
+                        "type": "string",
+                        "description": "Keyword for artwork title, artist, culture, material, or topic."
+                    }
+                },
+                "anyOf": [
+                    {"required": ["gallery"]},
+                    {"required": ["q"]}
+                ]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_sop_doc",
+            "description": "Read the content of a specific SOP document. Use this tool only when you need to check the museum's standard operating procedures to provide services.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "description": "ID of the SOP document to read."
+                    }
+                },
+                "required": ["id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_path",
+            "description": "Search for a specific path. This tool will directly display the path to the user and return its length.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start": {
+                        "type": "string",
+                        "description": "Starting point for the path search. Must be a valid gallery code."
+                    },
+                    "end": {
+                        "type": "string",
+                        "description": "Destination point for the path search. Must be a valid gallery code."
+                    }
+                },
+                "required": ["start", "end"]
             }
         }
     }
