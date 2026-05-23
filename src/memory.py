@@ -628,6 +628,10 @@ class Memory:
         self.bm25 = BM25Okapi(self.corpus_tokens)
 
     def reload(self):
+        with open(self.user_profile_path, 'r', encoding='utf-8') as f:
+            self.user_profile = f.read()
+            
+        self.bm25 = None
         self.emb_sessions = []
 
         meta_path = f'{self.write_dir}/meta.jsonl'
@@ -661,11 +665,7 @@ class Memory:
                     'embedding': p_matrix
                 })
 
-        self.bm25 = None
         print(f'[Memory] Reloaded {len(self.emb_sessions)} sessions')
-        
-        with open(self.user_profile_path, 'r', encoding='utf-8') as f:
-            self.user_profile = f.read()
 
     def remember(self, session_id, date, summary, raw_msg_list):
         '''
